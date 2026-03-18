@@ -1,0 +1,1206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CABIN — Survive the Night</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#000; overflow:hidden; font-family:'Courier New',monospace; }
+canvas { display:block; width:100vw; height:100vh; }
+
+#ui {
+  position:fixed; top:0; left:0; right:0; bottom:0;
+  pointer-events:none;
+  z-index:10;
+}
+
+/* Crosshair */
+#crosshair {
+  position:absolute; top:50%; left:50%;
+  transform:translate(-50%,-50%);
+  width:20px; height:20px;
+}
+#crosshair::before, #crosshair::after {
+  content:''; position:absolute; background:rgba(255,255,255,0.7);
+}
+#crosshair::before { width:2px; height:12px; top:4px; left:9px; }
+#crosshair::after  { width:12px; height:2px; top:9px; left:4px; }
+
+/* Stats bar */
+#stats {
+  position:absolute; bottom:30px; left:50%; transform:translateX(-50%);
+  display:flex; gap:20px; align-items:flex-end;
+}
+.stat-block { display:flex; flex-direction:column; align-items:center; gap:4px; }
+.stat-label { font-size:10px; color:rgba(255,255,255,0.4); letter-spacing:2px; }
+.stat-bar-wrap { width:100px; height:6px; background:rgba(0,0,0,0.5); border:1px solid rgba(255,255,255,0.15); border-radius:1px; }
+.stat-bar { height:100%;border-radius:1px; transition:width 0.3s ease; }
+#hp-fill   { background: linear-gradient(90deg,#8b0000,#cc2222); }
+#warm-fill { background: linear-gradient(90deg,#7a4000,#e87010); }
+#stam-fill { background: linear-gradient(90deg,#005040,#20c080); }
+
+/* Day/Night indicator */
+#time-display {
+  position:absolute; top:20px; right:20px;
+  font-size:11px; color:rgba(255,255,255,0.5); letter-spacing:2px;
+  text-align:right;
+}
+#day-count { font-size:18px; color:rgba(255,255,255,0.8); }
+
+/* Messages */
+#message {
+  position:absolute; top:40%; left:50%; transform:translateX(-50%);
+  font-size:14px; color:rgba(255,200,100,0.9); letter-spacing:3px;
+  text-align:center; pointer-events:none; transition:opacity 0.5s;
+  text-shadow: 0 0 20px rgba(255,150,50,0.5);
+}
+
+/* Controls hint */
+#controls {
+  position:absolute; bottom:30px; right:20px;
+  font-size:10px; color:rgba(255,255,255,0.25); line-height:1.8; letter-spacing:1px;
+}
+
+/* Inventory */
+#hotbar {
+  position:absolute; bottom:80px; left:50%; transform:translateX(-50%);
+  display:flex; gap:6px;
+}
+.slot {
+  width:48px; height:48px;
+  border:1px solid rgba(255,255,255,0.15);
+  background:rgba(0,0,0,0.5);
+  border-radius:3px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  font-size:9px; color:rgba(255,255,255,0.4);
+  position:relative;
+}
+.slot.active { border-color:rgba(255,200,100,0.7); background:rgba(255,200,100,0.08); }
+.slot-icon { font-size:20px; line-height:1; }
+.slot-count {
+  position:absolute; bottom:2px; right:4px;
+  font-size:9px; color:rgba(255,255,255,0.6);
+}
+
+/* Overlay */
+#overlay {
+  position:fixed; top:0; left:0; right:0; bottom:0;
+  background:rgba(0,0,0,0.85);
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  z-index:100; pointer-events:all;
+  gap:20px;
+}
+#overlay h1 {
+  font-size:52px; color:#c8a060; letter-spacing:12px;
+  text-shadow: 0 0 40px rgba(200,160,96,0.4);
+  font-weight:400;
+}
+#overlay p { font-size:13px; color:rgba(255,255,255,0.4); letter-spacing:3px; max-width:400px; text-align:center; line-height:1.8; }
+#start-btn {
+  margin-top:10px;
+  padding:12px 40px; background:transparent;
+  border:1px solid rgba(200,160,96,0.5);
+  color:#c8a060; font-family:'Courier New',monospace;
+  font-size:13px; letter-spacing:4px; cursor:pointer;
+  transition:all 0.2s;
+}
+#start-btn:hover { background:rgba(200,160,96,0.1); border-color:#c8a060; }
+
+#gameover {
+  display:none;
+  position:fixed; top:0;left:0;right:0;bottom:0;
+  background:rgba(0,0,0,0.9);
+  flex-direction:column; align-items:center; justify-content:center;
+  z-index:100; pointer-events:all; gap:16px;
+}
+#gameover h1 { font-size:48px; color:#660000; letter-spacing:8px; }
+#gameover p { color:rgba(255,255,255,0.4); letter-spacing:2px; font-size:13px; }
+#restart-btn {
+  padding:10px 32px; background:transparent;
+  border:1px solid rgba(180,50,50,0.5);
+  color:#cc4444; font-family:'Courier New',monospace;
+  font-size:12px; letter-spacing:4px; cursor:pointer;
+}
+#restart-btn:hover { background:rgba(180,50,50,0.1); }
+
+/* vignette */
+#vignette {
+  position:fixed; top:0;left:0;right:0;bottom:0;
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.6) 100%);
+  pointer-events:none; z-index:5;
+}
+/* damage flash */
+#damage-flash {
+  position:fixed;top:0;left:0;right:0;bottom:0;
+  background:rgba(180,0,0,0);pointer-events:none;z-index:9;
+  transition:background 0.1s;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+<div id="damage-flash"></div>
+<div id="freeze-overlay" style="position:fixed;top:0;left:0;right:0;bottom:0;
+  background:rgba(80,120,180,0);pointer-events:none;z-index:8;transition:background 0.5s;"></div>
+
+<div id="ui">
+  <div id="crosshair"></div>
+  <div id="interact-prompt" style="
+    position:absolute; top:55%; left:50%; transform:translateX(-50%);
+    font-size:12px; color:rgba(255,220,120,0.9); letter-spacing:3px;
+    text-align:center; pointer-events:none; opacity:0; transition:opacity 0.2s;
+    background:rgba(0,0,0,0.45); padding:5px 14px; border:1px solid rgba(255,200,80,0.25);
+  "></div>
+  <div id="time-display">
+    <div id="day-count">DAY 1</div>
+    <div id="time-str">DUSK</div>
+  </div>
+  <div id="message"></div>
+  <div id="hotbar">
+    <div class="slot active" id="slot-0"><div class="slot-icon">🪵</div><div class="slot-count" id="cnt-0">0</div></div>
+    <div class="slot" id="slot-1"><div class="slot-icon">🪨</div><div class="slot-count" id="cnt-1">0</div></div>
+    <div class="slot" id="slot-2"><div class="slot-icon">🔥</div><div class="slot-count" id="cnt-2">0</div></div>
+    <div class="slot" id="slot-3"><div class="slot-icon">🍄</div><div class="slot-count" id="cnt-3">0</div></div>
+    <div class="slot" id="slot-4"><div class="slot-icon">🔪</div><div class="slot-count" id="cnt-4">0</div></div>
+  </div>
+  <div id="stats">
+    <div class="stat-block">
+      <div class="stat-bar-wrap"><div class="stat-bar" id="hp-fill" style="width:100%"></div></div>
+      <div class="stat-label">HEALTH</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-bar-wrap"><div class="stat-bar" id="warm-fill" style="width:100%"></div></div>
+      <div class="stat-label">WARMTH</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-bar-wrap"><div class="stat-bar" id="stam-fill" style="width:100%"></div></div>
+      <div class="stat-label">STAMINA</div>
+    </div>
+  </div>
+  <div id="controls">
+    WASD / ARROWS · MOVE<br>
+    MOUSE · LOOK<br>
+    E · INTERACT<br>
+    F · FIRE / EAT<br>
+    SHIFT · SPRINT<br>
+    ESC then CLICK · RELOCK
+  </div>
+  <div id="lock-hint" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+    font-size:12px;color:rgba(255,255,255,0.8);letter-spacing:2px;pointer-events:none;
+    text-align:center;background:rgba(0,0,0,0.75);padding:14px 28px;
+    border:1px solid rgba(255,255,255,0.2);display:none;line-height:1.8;
+    align-items:center;justify-content:center;">
+    CLICK GAME TO LOCK MOUSE
+  </div>
+</div>
+
+<div id="overlay" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.88);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  z-index:100;pointer-events:all;gap:20px;">
+  <h1 style="font-size:52px;color:#c8a060;letter-spacing:12px;text-shadow:0 0 40px rgba(200,160,96,0.4);font-weight:400;">CABIN</h1>
+  <p style="font-size:13px;color:rgba(255,255,255,0.4);letter-spacing:3px;max-width:400px;text-align:center;line-height:1.8;">You are alone in the woods. Night is coming.<br>Gather wood. Light the fire. Survive.</p>
+  <p style="font-size:11px;color:rgba(255,180,60,0.6);letter-spacing:2px;margin-top:-8px;text-align:center;">Open as a local file in Chrome/Firefox for mouse lock</p>
+  <button id="start-btn" style="margin-top:10px;padding:12px 40px;background:transparent;border:1px solid rgba(200,160,96,0.5);color:#c8a060;font-family:'Courier New',monospace;font-size:13px;letter-spacing:4px;cursor:pointer;"
+    onmouseenter="this.style.background='rgba(200,160,96,0.1)'"
+    onmouseleave="this.style.background='transparent'"
+    onclick="startGame()">ENTER THE WOODS</button>
+</div>
+
+<div id="gameover">
+  <h1>YOU DIED</h1>
+  <p id="death-reason">The cold took you.</p>
+  <p id="survived-days">Survived: 0 days</p>
+  <button id="restart-btn" onclick="location.reload()">TRY AGAIN</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ─── GLOBALS ───────────────────────────────────────────────────────────────
+let scene, camera, renderer, clock;
+let player = { hp:100, warmth:100, stamina:100, speed:4, sprinting:false };
+let inventory = { wood:0, stone:0, tinder:0, food:0, knife:0 };
+let gameActive = false;
+let dayTime = 0.7; // 0=midnight 0.5=noon 1=midnight
+let dayCount = 1;
+let dayLength = 180; // seconds per full day
+let wolves = [];
+let collectibles = [];
+let campfire = null;
+let campfireActive = false;
+let nearCampfire = false;
+let nearCabin = false;
+let insideCabin = false;
+let selectedSlot = 0;
+let msgTimer = 0;
+let sunLight, ambientLight, moonLight;
+let keys = {};
+let yaw = 0, pitch = 0;
+let isPointerLocked = false;
+let trees = [], rocks = [];
+let cabinDoor = null;
+let wolfSpawnTimer = 0;
+let groundMeshes = [];
+let snowParticles = null;
+let fogColor = new THREE.Color(0.15, 0.18, 0.22);
+let staminaRegen = 0;
+let damageFlashTimer = 0;
+let velocityY = 0;
+let onGround = true;
+
+// ─── INIT ──────────────────────────────────────────────────────────────────
+function init() {
+  scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(fogColor, 0.035);
+  scene.background = new THREE.Color(0.05, 0.05, 0.08);
+
+  camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 300);
+  camera.position.set(0, 1.7, 10);
+
+  renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias:true });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.8;
+
+  clock = new THREE.Clock();
+
+  buildWorld();
+  buildLighting();
+  buildCabin();
+  buildCampfire();
+  spawnTrees(80);
+  spawnRocks(30);
+  spawnCollectibles();
+  buildSnow();
+
+  window.addEventListener('resize', () => {
+    camera.aspect = innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+
+  document.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    // Prevent arrow keys from scrolling page
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+    if (!gameActive) return;
+    if (e.code === 'KeyE') interact();
+    if (e.code === 'KeyF') lightFire();
+    if (['Digit1','Digit2','Digit3','Digit4','Digit5'].includes(e.code)) {
+      selectSlot(parseInt(e.code.replace('Digit',''))-1);
+    }
+  });
+  document.addEventListener('keyup', e => keys[e.code] = false);
+
+  // Canvas click = lock mouse (only when game running, overlay gone)
+  document.getElementById('c').addEventListener('click', () => {
+    if (gameActive && !isPointerLocked) {
+      document.getElementById('c').requestPointerLock();
+    }
+  });
+
+  document.addEventListener('pointerlockchange', () => {
+    isPointerLocked = !!document.pointerLockElement;
+    const hint = document.getElementById('lock-hint');
+    if (!hint) return;
+    if (isPointerLocked) {
+      hint.style.display = 'none';
+    } else if (gameActive) {
+      hint.style.display = 'flex';
+    }
+  });
+
+  document.addEventListener('pointerlockerror', () => {
+    const hint = document.getElementById('lock-hint');
+    if (hint) {
+      hint.innerHTML = '⚠ POINTER LOCK BLOCKED — open file directly in browser';
+      hint.style.display = 'flex';
+    }
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (!isPointerLocked || !gameActive) return;
+    yaw   -= e.movementX * 0.003;
+    pitch -= e.movementY * 0.003;
+    pitch = Math.max(-1.2, Math.min(0.8, pitch));
+  });
+}
+
+// ─── WORLD ─────────────────────────────────────────────────────────────────
+function buildWorld() {
+  // Ground — large flat plane with slight color variation
+  const groundGeo = new THREE.PlaneGeometry(400, 400, 50, 50);
+  const pos = groundGeo.attributes.position;
+  for (let i=0; i<pos.count; i++) {
+    pos.setY(i, (Math.random()-0.5)*0.3);
+  }
+  groundGeo.computeVertexNormals();
+  const groundMat = new THREE.MeshLambertMaterial({ color: 0x1a2010 });
+  const ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.rotation.x = -Math.PI/2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // Snow overlay
+  const snowGeo = new THREE.PlaneGeometry(400, 400, 50, 50);
+  const snowPos = snowGeo.attributes.position;
+  for (let i=0; i<snowPos.count; i++) {
+    snowPos.setY(i, (Math.random()-0.5)*0.1 + 0.05);
+  }
+  snowGeo.computeVertexNormals();
+  const snowMat = new THREE.MeshLambertMaterial({ color: 0xdde8ee, transparent:true, opacity:0.7 });
+  const snow = new THREE.Mesh(snowGeo, snowMat);
+  snow.rotation.x = -Math.PI/2;
+  snow.receiveShadow = true;
+  scene.add(snow);
+}
+
+function buildLighting() {
+  ambientLight = new THREE.AmbientLight(0x334466, 0.3);
+  scene.add(ambientLight);
+
+  sunLight = new THREE.DirectionalLight(0xffeedd, 1.0);
+  sunLight.position.set(50, 80, 30);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.camera.near = 0.5;
+  sunLight.shadow.camera.far = 200;
+  sunLight.shadow.camera.left = -60;
+  sunLight.shadow.camera.right = 60;
+  sunLight.shadow.camera.top = 60;
+  sunLight.shadow.camera.bottom = -60;
+  scene.add(sunLight);
+
+  moonLight = new THREE.DirectionalLight(0x334488, 0.15);
+  moonLight.position.set(-50, 60, -30);
+  scene.add(moonLight);
+}
+
+// ─── CABIN ─────────────────────────────────────────────────────────────────
+function buildCabin() {
+  const cabinGroup = new THREE.Group();
+  cabinGroup.position.set(0, 0, -8);
+
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0x5c3d1e });
+  const roofMat = new THREE.MeshLambertMaterial({ color: 0x2a1a0a });
+  const doorMat = new THREE.MeshLambertMaterial({ color: 0x3a2010 });
+  const windowMat = new THREE.MeshLambertMaterial({ color: 0x334466, transparent:true, opacity:0.6 });
+
+  // Walls
+  const wallGeo = new THREE.BoxGeometry(8, 4, 0.3);
+  const frontWall = new THREE.Mesh(wallGeo, wallMat);
+  frontWall.position.set(0, 2, 3); frontWall.castShadow = true; frontWall.receiveShadow = true;
+  cabinGroup.add(frontWall);
+
+  const backWall = new THREE.Mesh(wallGeo, wallMat);
+  backWall.position.set(0, 2, -3); backWall.castShadow = true; backWall.receiveShadow = true;
+  cabinGroup.add(backWall);
+
+  const sideWallGeo = new THREE.BoxGeometry(6, 4, 0.3);
+  const leftWall = new THREE.Mesh(sideWallGeo, wallMat);
+  leftWall.rotation.y = Math.PI/2;
+  leftWall.position.set(-4, 2, 0); leftWall.castShadow = true; leftWall.receiveShadow = true;
+  cabinGroup.add(leftWall);
+
+  const rightWall = new THREE.Mesh(sideWallGeo, wallMat);
+  rightWall.rotation.y = Math.PI/2;
+  rightWall.position.set(4, 2, 0); rightWall.castShadow = true; rightWall.receiveShadow = true;
+  cabinGroup.add(rightWall);
+
+  // Roof panels
+  const roofGeo = new THREE.BoxGeometry(9, 0.2, 4);
+  const roofL = new THREE.Mesh(roofGeo, roofMat);
+  roofL.rotation.z = 0.5;
+  roofL.position.set(-2.2, 4.8, 0); roofL.castShadow = true;
+  cabinGroup.add(roofL);
+  const roofR = new THREE.Mesh(roofGeo, roofMat);
+  roofR.rotation.z = -0.5;
+  roofR.position.set(2.2, 4.8, 0); roofR.castShadow = true;
+  cabinGroup.add(roofR);
+
+  // Door
+  const doorGeo = new THREE.BoxGeometry(1.2, 2.4, 0.15);
+  cabinDoor = new THREE.Mesh(doorGeo, doorMat);
+  cabinDoor.position.set(0, 1.2, 3.1); cabinDoor.castShadow = true;
+  cabinGroup.add(cabinDoor);
+
+  // Windows
+  const winGeo = new THREE.BoxGeometry(1, 0.8, 0.2);
+  [-2, 2].forEach(x => {
+    const win = new THREE.Mesh(winGeo, windowMat);
+    win.position.set(x, 2.5, 3.05);
+    cabinGroup.add(win);
+  });
+
+  // Chimney
+  const chimneyGeo = new THREE.BoxGeometry(0.7, 2, 0.7);
+  const chimney = new THREE.Mesh(chimneyGeo, wallMat);
+  chimney.position.set(2.5, 5, 0); chimney.castShadow = true;
+  cabinGroup.add(chimney);
+
+  // Logs on walls for detail
+  for (let y=0.3; y<4; y+=0.35) {
+    const logGeo = new THREE.CylinderGeometry(0.15, 0.15, 8.1, 6);
+    const log = new THREE.Mesh(logGeo, new THREE.MeshLambertMaterial({color:0x4a3010}));
+    log.rotation.z = Math.PI/2;
+    log.position.set(0, y, 3); log.castShadow = true;
+    cabinGroup.add(log);
+  }
+
+  // Porch step
+  const stepGeo = new THREE.BoxGeometry(2.5, 0.2, 1);
+  const step = new THREE.Mesh(stepGeo, roofMat);
+  step.position.set(0, 0.1, 3.8);
+  cabinGroup.add(step);
+
+  scene.add(cabinGroup);
+}
+
+// ─── CAMPFIRE ──────────────────────────────────────────────────────────────
+function buildCampfire() {
+  const group = new THREE.Group();
+  group.position.set(0, 0, 5);
+
+  // Stone ring
+  for (let i=0; i<8; i++) {
+    const angle = (i/8)*Math.PI*2;
+    const stoneGeo = new THREE.SphereGeometry(0.25, 5, 4);
+    const stone = new THREE.Mesh(stoneGeo, new THREE.MeshLambertMaterial({color:0x555555}));
+    stone.position.set(Math.cos(angle)*0.7, 0.12, Math.sin(angle)*0.7);
+    stone.castShadow = true;
+    group.add(stone);
+  }
+
+  // Log base
+  for (let i=0; i<4; i++) {
+    const angle = (i/4)*Math.PI*2;
+    const logGeo = new THREE.CylinderGeometry(0.06, 0.08, 1.2, 6);
+    const log = new THREE.Mesh(logGeo, new THREE.MeshLambertMaterial({color:0x3a2010}));
+    log.rotation.z = Math.PI/2;
+    log.rotation.y = angle;
+    log.position.set(Math.cos(angle)*0.3, 0.12, Math.sin(angle)*0.3);
+    group.add(log);
+  }
+
+  // Flame (point light + visual cone)
+  const fireLight = new THREE.PointLight(0xff6620, 0, 12);
+  fireLight.position.set(0, 0.5, 0);
+  fireLight.castShadow = false;
+  group.add(fireLight);
+  group.userData.fireLight = fireLight;
+
+  // Flame mesh
+  const flameGeo = new THREE.ConeGeometry(0.18, 0.6, 6);
+  const flameMat = new THREE.MeshBasicMaterial({ color:0xff8820, transparent:true, opacity:0.85 });
+  const flame = new THREE.Mesh(flameGeo, flameMat);
+  flame.position.set(0, 0.5, 0);
+  flame.visible = false;
+  group.add(flame);
+  group.userData.flame = flame;
+
+  const emberGeo = new THREE.ConeGeometry(0.08, 0.3, 4);
+  const emberMat = new THREE.MeshBasicMaterial({ color:0xffdd00, transparent:true, opacity:0.7 });
+  const ember = new THREE.Mesh(emberGeo, emberMat);
+  ember.position.set(0, 0.7, 0);
+  ember.visible = false;
+  group.add(ember);
+  group.userData.ember = ember;
+
+  scene.add(group);
+  campfire = group;
+}
+
+// ─── TREES ─────────────────────────────────────────────────────────────────
+function spawnTrees(count) {
+  const trunkMat = new THREE.MeshLambertMaterial({ color:0x3d2010 });
+  const leafColors = [0x1a3a10, 0x152e0c, 0x224415, 0x0e2808];
+
+  for (let i=0; i<count; i++) {
+    const group = new THREE.Group();
+    let x, z;
+    do {
+      x = (Math.random()-0.5)*120;
+      z = (Math.random()-0.5)*120;
+    } while (Math.sqrt(x*x+z*z) < 12); // keep away from cabin
+
+    group.position.set(x, 0, z);
+
+    const h = 3 + Math.random()*4;
+    const trunkGeo = new THREE.CylinderGeometry(0.12, 0.22, h, 7);
+    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+    trunk.position.y = h/2;
+    trunk.castShadow = true;
+    group.add(trunk);
+
+    const leafMat = new THREE.MeshLambertMaterial({ color: leafColors[Math.floor(Math.random()*leafColors.length)] });
+    const layers = 2 + Math.floor(Math.random()*2);
+    for (let l=0; l<layers; l++) {
+      const r = 1.5 - l*0.3 + Math.random()*0.4;
+      const leafGeo = new THREE.ConeGeometry(r, 1.8 + Math.random(), 7);
+      const leaves = new THREE.Mesh(leafGeo, leafMat);
+      leaves.position.y = h - 0.5 + l*1.3;
+      leaves.castShadow = true;
+      group.add(leaves);
+    }
+
+    // Snow cap
+    const snowGeo = new THREE.ConeGeometry(1.4, 0.4, 7);
+    const snowLeaf = new THREE.Mesh(snowGeo, new THREE.MeshLambertMaterial({color:0xdde8ee, transparent:true, opacity:0.6}));
+    snowLeaf.position.y = h + 0.5;
+    group.add(snowLeaf);
+
+    scene.add(group);
+    trees.push({ mesh: group, pos: new THREE.Vector3(x, 0, z), radius: 0.4, hasWood: Math.random()>0.3 });
+  }
+}
+
+// ─── ROCKS ─────────────────────────────────────────────────────────────────
+function spawnRocks(count) {
+  for (let i=0; i<count; i++) {
+    let x, z;
+    do {
+      x = (Math.random()-0.5)*100;
+      z = (Math.random()-0.5)*100;
+    } while (Math.sqrt(x*x+z*z) < 8);
+
+    const s = 0.3 + Math.random()*0.7;
+    const geo = new THREE.DodecahedronGeometry(s, 0);
+    const mat = new THREE.MeshLambertMaterial({ color: 0x505560 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, s*0.5, z);
+    mesh.rotation.set(Math.random(), Math.random(), Math.random());
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    scene.add(mesh);
+    rocks.push({ mesh, pos: new THREE.Vector3(x, 0, z), radius: s, hasStone: true });
+  }
+}
+
+// ─── COLLECTIBLES ──────────────────────────────────────────────────────────
+function spawnCollectibles() {
+  // Mushrooms
+  for (let i=0; i<20; i++) {
+    const x = (Math.random()-0.5)*80;
+    const z = (Math.random()-0.5)*80;
+    if (Math.sqrt(x*x+z*z) < 6) continue;
+    const geo = new THREE.CylinderGeometry(0.2, 0.1, 0.3, 7);
+    const mat = new THREE.MeshLambertMaterial({ color: Math.random()>0.5 ? 0xcc3322 : 0xddaa22 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, 0.15, z);
+    scene.add(mesh);
+    collectibles.push({ mesh, pos: new THREE.Vector3(x, 0, z), type:'food', collected:false });
+  }
+  // Tinder
+  for (let i=0; i<15; i++) {
+    const x = (Math.random()-0.5)*80;
+    const z = (Math.random()-0.5)*80;
+    if (Math.sqrt(x*x+z*z) < 6) continue;
+    const geo = new THREE.BoxGeometry(0.3, 0.08, 0.15);
+    const mat = new THREE.MeshLambertMaterial({ color: 0x7a5020 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, 0.04, z);
+    scene.add(mesh);
+    collectibles.push({ mesh, pos: new THREE.Vector3(x, 0, z), type:'tinder', collected:false });
+  }
+}
+
+// ─── SNOW PARTICLES ────────────────────────────────────────────────────────
+function buildSnow() {
+  const count = 2000;
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array(count * 3);
+  for (let i=0; i<count; i++) {
+    positions[i*3]   = (Math.random()-0.5)*80;
+    positions[i*3+1] = Math.random()*20;
+    positions[i*3+2] = (Math.random()-0.5)*80;
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({ color:0xffffff, size:0.06, transparent:true, opacity:0.6 });
+  snowParticles = new THREE.Points(geo, mat);
+  scene.add(snowParticles);
+}
+
+// ─── WOLVES ────────────────────────────────────────────────────────────────
+function spawnWolf() {
+  const angle = Math.random()*Math.PI*2;
+  const dist = 35 + Math.random()*20;
+  const x = Math.cos(angle)*dist;
+  const z = Math.sin(angle)*dist;
+
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+
+  const bodyMat = new THREE.MeshLambertMaterial({ color: 0x303030 });
+
+  // Body
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.6, 0.5), bodyMat);
+  body.position.y = 0.7; body.castShadow = true;
+  group.add(body);
+
+  // Head
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.4, 0.4), bodyMat);
+  head.position.set(0.7, 0.95, 0); head.castShadow = true;
+  group.add(head);
+
+  // Snout
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.25), bodyMat);
+  snout.position.set(0.95, 0.88, 0);
+  group.add(snout);
+
+  // Eyes
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff4400 });
+  [-0.1, 0.1].forEach(ez => {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.04, 4, 4), eyeMat);
+    eye.position.set(0.9, 1.0, ez);
+    group.add(eye);
+  });
+
+  // Legs
+  [-0.3, 0.3].forEach(lx => {
+    [-0.45, 0.45].forEach(lz => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.5, 0.15), bodyMat);
+      leg.position.set(lx, 0.35, lz); leg.castShadow = true;
+      group.add(leg);
+    });
+  });
+
+  // Tail
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.6, 5), bodyMat);
+  tail.rotation.z = -0.5;
+  tail.position.set(-0.7, 0.9, 0);
+  group.add(tail);
+
+  scene.add(group);
+
+  const wolfLight = new THREE.PointLight(0xff4400, 0.3, 4);
+  wolfLight.position.set(0, 1.2, 0);
+  group.add(wolfLight);
+
+  wolves.push({
+    mesh: group,
+    hp: 50,
+    pos: new THREE.Vector3(x, 0, z),
+    speed: 2.5 + Math.random(),
+    state: 'patrol',
+    attackTimer: 0,
+    legAnim: 0
+  });
+}
+
+// ─── GAME LOGIC ────────────────────────────────────────────────────────────
+function startGame() {
+  document.getElementById('overlay').style.display = 'none';
+  gameActive = true;
+  showMessage('Find wood. Light the fire. Survive the night.');
+  wolfSpawnTimer = 60;
+  // Show the click-to-lock hint
+  const hint = document.getElementById('lock-hint');
+  if (hint) hint.style.display = 'flex';
+  animate();
+}
+
+function showMessage(text, dur=3) {
+  const el = document.getElementById('message');
+  el.textContent = text;
+  el.style.opacity = '1';
+  msgTimer = dur;
+}
+
+function selectSlot(i) {
+  document.getElementById('slot-'+selectedSlot).classList.remove('active');
+  selectedSlot = i;
+  document.getElementById('slot-'+i).classList.add('active');
+}
+
+function interact() {
+  const camPos = camera.position;
+
+  // Near campfire
+  const cfDist = campfire.position.distanceTo(camPos);
+  if (cfDist < 5) {
+    if (!campfireActive) {
+      if (inventory.wood >= 2 && inventory.tinder >= 1) {
+        inventory.wood -= 2;
+        inventory.tinder--;
+        campfireActive = true;
+        campfire.userData.fireLight.intensity = 3;
+        campfire.userData.flame.visible = true;
+        campfire.userData.ember.visible = true;
+        showMessage('Fire lit! Stay close to stay warm.');
+      } else if (inventory.wood < 2 && inventory.tinder < 1) {
+        showMessage('Need 2x wood + tinder to light fire.');
+      } else if (inventory.wood < 2) {
+        showMessage(`Need ${2 - inventory.wood} more wood to light fire.`);
+      } else {
+        showMessage('Need tinder to light fire. Look for sticks on the ground.');
+      }
+    } else {
+      if (inventory.wood > 0) {
+        inventory.wood--;
+        player.warmth = Math.min(100, player.warmth + 20);
+        showMessage('Added wood to the fire. (+warmth)');
+      } else {
+        showMessage('No wood to add. Chop a tree first.');
+      }
+    }
+    updateHotbar();
+    return;
+  }
+
+  // Near cabin door
+  const cabinPos = new THREE.Vector3(0, 0, -8);
+  if (cabinPos.distanceTo(camPos) < 7) {
+    insideCabin = !insideCabin;
+    showMessage(insideCabin ? 'Inside the cabin. Much warmer.' : 'You step outside.');
+    return;
+  }
+
+  // Trees
+  for (const tree of trees) {
+    if (!tree.hasWood) continue;
+    if (tree.pos.distanceTo(camPos) < 5) {
+      const amt = 1 + Math.floor(Math.random()*2);
+      inventory.wood += amt;
+      tree.hasWood = false;
+      tree.mesh.children.forEach(c => { if (c.geometry instanceof THREE.ConeGeometry) c.material.color.setHex(0x443322); });
+      showMessage(`Got ${amt} wood. (${inventory.wood} total)`);
+      updateHotbar();
+      return;
+    }
+  }
+
+  // Rocks
+  for (const rock of rocks) {
+    if (!rock.hasStone) continue;
+    if (rock.pos.distanceTo(camPos) < 4) {
+      inventory.stone++;
+      rock.hasStone = false;
+      rock.mesh.material.color.setHex(0x333338);
+      showMessage('Collected stone.');
+      updateHotbar();
+      return;
+    }
+  }
+
+  // Collectibles
+  for (const c of collectibles) {
+    if (c.collected) continue;
+    if (c.pos.distanceTo(camPos) < 4) {
+      c.collected = true;
+      c.mesh.visible = false;
+      if (c.type === 'food') { inventory.food++; showMessage(`Got mushroom. Press F near fire to eat. (${inventory.food} total)`); }
+      if (c.type === 'tinder') { inventory.tinder++; showMessage(`Got tinder. (${inventory.tinder} total)`); }
+      updateHotbar();
+      return;
+    }
+  }
+
+  showMessage('Nothing nearby. Walk up to a tree, rock, or item.');
+}
+
+function lightFire() {
+  // F key = eat food if you have it
+  if (inventory.food > 0) {
+    inventory.food--;
+    player.hp = Math.min(100, player.hp + 25);
+    showMessage('Ate mushroom. (+25 HP)');
+    updateHotbar();
+  } else {
+    showMessage('No food. Find mushrooms in the forest.');
+  }
+}
+
+function updateHotbar() {
+  const counts = [inventory.wood, inventory.stone, inventory.tinder, inventory.food, inventory.knife];
+  counts.forEach((v,i) => { document.getElementById('cnt-'+i).textContent = v; });
+}
+
+function die(reason) {
+  gameActive = false;
+  document.exitPointerLock();
+  const go = document.getElementById('gameover');
+  go.style.display = 'flex';
+  document.getElementById('death-reason').textContent = reason;
+  document.getElementById('survived-days').textContent = `Survived: ${dayCount} day${dayCount!==1?'s':''}`;
+}
+
+// ─── ANIMATE ───────────────────────────────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  if (!gameActive) return;
+
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  // Day/night cycle
+  dayTime = (dayTime + dt/dayLength) % 1.0;
+  updateDayNight();
+
+  // Player movement
+  movePlayer(dt);
+
+  // Stats drain
+  updateStats(dt);
+
+  // Wolves
+  updateWolves(dt);
+
+  // Campfire flicker
+  if (campfireActive) {
+    const fl = campfire.userData.fireLight;
+    fl.intensity = 2.5 + Math.sin(Date.now()*0.01)*0.5 + Math.random()*0.3;
+    campfire.userData.flame.rotation.y += 0.05;
+    campfire.userData.flame.scale.y = 0.9 + Math.sin(Date.now()*0.008)*0.2;
+    campfire.userData.ember.rotation.y -= 0.07;
+  }
+
+  // Snow particles
+  if (snowParticles) {
+    const pos = snowParticles.geometry.attributes.position;
+    const playerX = camera.position.x;
+    const playerZ = camera.position.z;
+    for (let i=0; i<pos.count; i++) {
+      pos.setY(i, pos.getY(i) - 0.04);
+      if (pos.getY(i) < 0) {
+        pos.setX(i, playerX + (Math.random()-0.5)*80);
+        pos.setY(i, 20);
+        pos.setZ(i, playerZ + (Math.random()-0.5)*80);
+      }
+    }
+    pos.needsUpdate = true;
+    snowParticles.position.y = 0;
+  }
+
+  // Wolf spawn
+  wolfSpawnTimer -= dt;
+  if (wolfSpawnTimer <= 0) {
+    const isNight = dayTime < 0.25 || dayTime > 0.75;
+    const maxWolves = isNight ? 4 : 1;
+    if (wolves.length < maxWolves) spawnWolf();
+    wolfSpawnTimer = isNight ? 20 : 60;
+  }
+
+  // Message fade
+  if (msgTimer > 0) {
+    msgTimer -= dt;
+    if (msgTimer <= 0) {
+      msgTimer = 0;
+      const el = document.getElementById('message');
+      el.style.opacity = '0';
+    }
+  }
+
+  // Damage flash
+  if (damageFlashTimer > 0) {
+    damageFlashTimer -= dt;
+    const a = Math.max(0, damageFlashTimer*0.5);
+    document.getElementById('damage-flash').style.background = `rgba(180,0,0,${a})`;
+  }
+
+  updateHUD();
+  renderer.render(scene, camera);
+}
+
+function movePlayer(dt) {
+  player.sprinting = keys['ShiftLeft'] && player.stamina > 5;
+  const speed = player.sprinting ? player.speed*1.8 : player.speed;
+
+  if (player.sprinting) player.stamina = Math.max(0, player.stamina - dt*20);
+  else { staminaRegen += dt; if (staminaRegen>0.5) { player.stamina=Math.min(100,player.stamina+dt*8); staminaRegen=0; } }
+
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = yaw;
+  camera.rotation.x = pitch;
+
+  const dir = new THREE.Vector3();
+  if (keys['KeyW'] || keys['ArrowUp'])    dir.z -= 1;
+  if (keys['KeyS'] || keys['ArrowDown'])  dir.z += 1;
+  if (keys['KeyA'] || keys['ArrowLeft'])  dir.x -= 1;
+  if (keys['KeyD'] || keys['ArrowRight']) dir.x += 1;
+  dir.normalize().applyEuler(new THREE.Euler(0, yaw, 0));
+
+  const newPos = camera.position.clone().addScaledVector(dir, speed*dt);
+
+  // Collision with trees
+  let blocked = false;
+  for (const tree of trees) {
+    const dx = newPos.x - tree.pos.x;
+    const dz = newPos.z - tree.pos.z;
+    if (Math.sqrt(dx*dx+dz*dz) < 0.5) { blocked = true; break; }
+  }
+  if (!blocked) camera.position.x = newPos.x;
+
+  blocked = false;
+  for (const tree of trees) {
+    const dx = camera.position.x - tree.pos.x;
+    const dz = newPos.z - tree.pos.z;
+    if (Math.sqrt(dx*dx+dz*dz) < 0.5) { blocked = true; break; }
+  }
+  if (!blocked) camera.position.z = newPos.z;
+
+  // Clamp to world
+  camera.position.x = Math.max(-80, Math.min(80, camera.position.x));
+  camera.position.z = Math.max(-80, Math.min(80, camera.position.z));
+
+  // Jump & gravity
+  if (keys['Space'] && onGround) {
+    velocityY = 7;
+    onGround = false;
+  }
+  velocityY -= 20 * dt;
+  camera.position.y += velocityY * dt;
+  if (camera.position.y <= 1.7) {
+    camera.position.y = 1.7;
+    velocityY = 0;
+    onGround = true;
+  }
+
+  // Check campfire proximity
+  nearCampfire = campfire.position.distanceTo(camera.position) < 5;
+  nearCabin = new THREE.Vector3(0,0,-8).distanceTo(camera.position) < 7;
+  checkNearbyPrompt();
+}
+
+function checkNearbyPrompt() {
+  const camPos = camera.position;
+  const prompt = document.getElementById('interact-prompt');
+  let label = '';
+
+  if (campfire.position.distanceTo(camPos) < 5) {
+    if (campfireActive) {
+      label = '[E] ADD WOOD  [F] EAT MUSHROOM';
+    } else if (inventory.wood >= 2 && inventory.tinder >= 1) {
+      label = '[E] LIGHT FIRE  (have wood + tinder ✓)';
+    } else {
+      const wNeed = Math.max(0, 2 - inventory.wood);
+      const tNeed = inventory.tinder < 1 ? 1 : 0;
+      label = `[E] LIGHT FIRE  — need: ${wNeed>0 ? wNeed+'x wood ':''}${tNeed>0 ? 'tinder':''}`;
+    }
+  } else if (new THREE.Vector3(0,0,-8).distanceTo(camPos) < 7) {
+    label = insideCabin ? '[E] EXIT CABIN' : '[E] ENTER CABIN';
+  } else {
+    for (const tree of trees) {
+      if (!tree.hasWood) continue;
+      if (tree.pos.distanceTo(camPos) < 5) { label = '[E] CHOP WOOD'; break; }
+    }
+    if (!label) {
+      for (const rock of rocks) {
+        if (!rock.hasStone) continue;
+        if (rock.pos.distanceTo(camPos) < 4) { label = '[E] COLLECT STONE'; break; }
+      }
+    }
+    if (!label) {
+      for (const c of collectibles) {
+        if (c.collected) continue;
+        if (c.pos.distanceTo(camPos) < 4) {
+          label = c.type === 'food' ? '[E] PICK UP MUSHROOM' : '[E] PICK UP TINDER';
+          break;
+        }
+      }
+    }
+  }
+
+  prompt.textContent = label;
+  prompt.style.opacity = label ? '1' : '0';
+}
+
+function updateStats(dt) {
+  const isNight = dayTime < 0.25 || dayTime > 0.75;
+
+  // Warmth drain — faster at night, reduced near fire or in cabin
+  let warmthDrain = isNight ? 4 : 1.5;
+  if (nearCampfire && campfireActive) warmthDrain = -8; // fire warms you
+  if (insideCabin) warmthDrain *= 0.3;
+  player.warmth = Math.max(0, Math.min(100, player.warmth - warmthDrain*dt));
+
+  // HP drain if cold
+  if (player.warmth <= 0) {
+    player.hp -= 6*dt;
+    if (Math.random() < 0.015) showMessage('You are freezing to death...');
+  } else if (player.warmth <= 15 && Math.random() < 0.008) {
+    showMessage('Your fingers are numb. Find warmth!');
+  } else if (player.warmth <= 30 && Math.random() < 0.005) {
+    showMessage('You are dangerously cold. The wolves circle...');
+  }
+
+  if (player.hp <= 0) die('The cold claimed you.');
+}
+
+function updateWolves(dt) {
+  const camPos = camera.position;
+  const isNight = dayTime < 0.25 || dayTime > 0.75;
+  const isFreezing = player.warmth <= 30; // Player is cold — wolves sense weakness
+
+  for (let i = wolves.length-1; i >= 0; i--) {
+    const wolf = wolves[i];
+    if (!wolf.mesh.parent) continue;
+
+    const toPlayer = camPos.clone().sub(wolf.pos);
+    const dist = toPlayer.length();
+
+    // Near fire — wolves flee unless player is freezing (desperation overrides fear)
+    const wolfFireDist = campfire.position.distanceTo(wolf.pos);
+    const fireScares = campfireActive && wolfFireDist < 6 && !isFreezing;
+
+    if (fireScares) {
+      wolf.state = 'flee';
+    } else if (isFreezing) {
+      // Freezing player: ALL wolves in a large radius go berserk — they smell blood
+      if (dist < 60) {
+        wolf.state = 'berserk';
+      } else {
+        wolf.state = 'patrol';
+      }
+    } else if (dist < (isNight ? 25 : 15)) {
+      wolf.state = 'chase';
+    } else {
+      wolf.state = 'patrol';
+    }
+
+    const chaseSpeed = wolf.state === 'berserk' ? wolf.speed * 1.7 : wolf.speed;
+
+    if (wolf.state === 'chase' || wolf.state === 'berserk') {
+      const moveDir = toPlayer.normalize();
+      wolf.pos.addScaledVector(moveDir, chaseSpeed*dt);
+      wolf.mesh.position.set(wolf.pos.x, 0, wolf.pos.z);
+      wolf.mesh.lookAt(camPos.x, 0, camPos.z);
+
+      // Eyes glow red brighter when berserk
+      wolf.mesh.children.forEach(c => {
+        if (c.material && c.material.color && c.material.color.r > 0.9) {
+          c.material.color.setHex(wolf.state === 'berserk' ? 0xff0000 : 0xff4400);
+          c.material.emissive = new THREE.Color(wolf.state === 'berserk' ? 0.6 : 0.2, 0, 0);
+        }
+      });
+
+      // Attack
+      if (dist < 1.8) {
+        wolf.attackTimer -= dt;
+        if (wolf.attackTimer <= 0) {
+          const dmg = wolf.state === 'berserk' ? 18 : 12;
+          player.hp -= dmg;
+          wolf.attackTimer = wolf.state === 'berserk' ? 1.0 : 1.5;
+          damageFlashTimer = 0.4;
+          showMessage(wolf.state === 'berserk' ? `The wolves tear at you! (-${dmg} HP)` : `A wolf attacks you! (-${dmg} HP)`);
+        }
+      }
+    } else if (wolf.state === 'flee') {
+      const fleeDir = wolf.pos.clone().sub(campfire.position).normalize();
+      wolf.pos.addScaledVector(fleeDir, wolf.speed*1.5*dt);
+      wolf.mesh.position.set(wolf.pos.x, 0, wolf.pos.z);
+    } else {
+      // Patrol: wander
+      const wx = Math.sin(wolf.legAnim*0.3 + i) * 0.5 * dt;
+      const wz = Math.cos(wolf.legAnim*0.3 + i*1.3) * 0.5 * dt;
+      wolf.pos.x += wx; wolf.pos.z += wz;
+      wolf.mesh.position.set(wolf.pos.x, 0, wolf.pos.z);
+    }
+
+    // Leg animation
+    wolf.legAnim += dt * (wolf.state === 'berserk' ? 7 : wolf.state === 'chase' ? 5 : 3);
+    if (wolf.state !== 'patrol') {
+      wolf.mesh.children.forEach((c, idx) => {
+        if (c.geometry instanceof THREE.BoxGeometry && c.position.y < 0.5) {
+          c.position.y = 0.35 + Math.sin(wolf.legAnim + idx*1.5)*0.1;
+        }
+      });
+    }
+
+    // Remove distant wolves
+    if (wolf.pos.distanceTo(camPos) > 80) {
+      scene.remove(wolf.mesh);
+      wolves.splice(i, 1);
+    }
+  }
+
+  // Freeze overlay — blue tint intensifies as warmth drops
+  const freezeAlpha = player.warmth <= 50 ? Math.max(0, (50 - player.warmth) / 50 * 0.35) : 0;
+  document.getElementById('freeze-overlay').style.background = `rgba(80,120,200,${freezeAlpha.toFixed(3)})`;
+
+  // Berserk warning pulse when freezing
+  if (isFreezing && wolves.some(w => w.state === 'berserk')) {
+    const pulse = 0.15 + Math.sin(Date.now()*0.005)*0.08;
+    document.getElementById('freeze-overlay').style.background = `rgba(80,120,200,${pulse.toFixed(3)})`;
+    if (Math.random() < 0.003) showMessage('They can smell the cold on you...');
+  }
+}
+
+function updateDayNight() {
+  // Sun arc
+  const sunAngle = dayTime * Math.PI * 2;
+  sunLight.position.set(Math.cos(sunAngle)*80, Math.sin(sunAngle)*80, 30);
+
+  // Sky color and lighting
+  const t = dayTime;
+  let skyR, skyG, skyB, ambR, ambG, ambB, sunInt;
+
+  if (t < 0.2) { // night → dawn
+    const p = t/0.2;
+    skyR = 0.02+p*0.15; skyG = 0.02+p*0.08; skyB = 0.06+p*0.1;
+    ambR = 0.1+p*0.2; ambG = 0.1+p*0.15; ambB = 0.3+p*0.1;
+    sunInt = p*0.5;
+  } else if (t < 0.3) { // dawn → day
+    const p = (t-0.2)/0.1;
+    skyR = 0.17+p*0.28; skyG = 0.10+p*0.3; skyB = 0.16+p*0.28;
+    ambR = 0.3+p*0.3; ambG = 0.25+p*0.3; ambB = 0.4+p*0.1;
+    sunInt = 0.5+p*0.5;
+  } else if (t < 0.7) { // day
+    const p = (t-0.3)/0.4;
+    skyR = 0.45; skyG = 0.4; skyB = 0.44;
+    ambR = 0.5; ambG = 0.48; ambB = 0.5;
+    sunInt = 1.0;
+  } else if (t < 0.8) { // dusk
+    const p = (t-0.7)/0.1;
+    skyR = 0.45-p*0.3; skyG = 0.4-p*0.3; skyB = 0.44-p*0.3;
+    ambR = 0.5-p*0.4; ambG = 0.48-p*0.4; ambB = 0.5-p*0.2;
+    sunInt = 1.0-p*0.8;
+    // Day counter
+    if (p > 0.5 && !window._dayAdvanced) { window._dayAdvanced = true; dayCount++; document.getElementById('day-count').textContent = 'DAY '+dayCount; showMessage('Night falls... stay warm.'); }
+  } else {
+    if (t < 0.81) window._dayAdvanced = false;
+    skyR = 0.02; skyG = 0.02; skyB = 0.06;
+    ambR = 0.06; ambG = 0.07; ambB = 0.14;
+    sunInt = 0.05;
+    moonLight.intensity = 0.2;
+  }
+
+  scene.background.setRGB(skyR, skyG, skyB);
+  scene.fog.color.setRGB(skyR*0.8, skyG*0.8, skyB*0.8);
+  ambientLight.color.setRGB(ambR, ambG, ambB);
+  sunLight.intensity = sunInt;
+  moonLight.intensity = (t > 0.75 || t < 0.25) ? 0.2 : 0;
+
+  // Time string
+  const hour = Math.floor(((t + 0.25) % 1.0) * 24);
+  const isNight = t > 0.75 || t < 0.25;
+  const phases = ['MIDNIGHT','DAWN','MORNING','MIDDAY','AFTERNOON','DUSK','NIGHT'];
+  let phase = 'DAY';
+  if (t < 0.1 || t > 0.9) phase = 'DEAD NIGHT';
+  else if (t < 0.25) phase = 'DAWN';
+  else if (t < 0.4) phase = 'MORNING';
+  else if (t < 0.6) phase = 'MIDDAY';
+  else if (t < 0.75) phase = 'DUSK';
+  else phase = 'NIGHT';
+  document.getElementById('time-str').textContent = phase;
+  document.getElementById('time-str').style.color = isNight ? 'rgba(100,130,200,0.6)' : 'rgba(255,200,100,0.6)';
+}
+
+function updateHUD() {
+  document.getElementById('hp-fill').style.width = player.hp+'%';
+  document.getElementById('warm-fill').style.width = player.warmth+'%';
+  document.getElementById('stam-fill').style.width = player.stamina+'%';
+
+  // Color warmth bar based on value
+  const w = player.warmth;
+  if (w < 25) document.getElementById('warm-fill').style.background = 'linear-gradient(90deg,#220000,#660000)';
+  else if (w < 50) document.getElementById('warm-fill').style.background = 'linear-gradient(90deg,#5a2000,#c04000)';
+  else document.getElementById('warm-fill').style.background = 'linear-gradient(90deg,#7a4000,#e87010)';
+}
+
+// ─── START ─────────────────────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>
